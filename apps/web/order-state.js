@@ -65,9 +65,12 @@ function renderAfterSalesReadonly(as) {
 
 /* 🔴 D70:订单动作钮 = 后端 allowedActions 直渲。**页面里不许写 if 补按钮** ——
    D70 开检的根因就是「已完成」「已取消」两颗裸按钮从来没写过规则,任何状态都能点。 */
-function bookingActionButtons(booking) {
+function bookingActionButtons(booking, highlightCancel = false) {
   return (booking.allowedActions || [])
-    .map((a) => `<button class="ghost" data-booking-action="${a.key}" data-booking="${booking.id}" type="button">${escapeHtml(a.label)}</button>`)
+    .map((a) => {
+      const cancel = highlightCancel && a.key === 'cancel'
+      return `<button class="ghost${cancel ? ' booking-cancel' : ''}" data-booking-action="${a.key}" data-booking="${booking.id}" type="button">${escapeHtml(cancel ? '取消预约' : a.label)}</button>`
+    })
     .join('')
 }
 

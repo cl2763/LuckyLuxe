@@ -51,6 +51,7 @@ check('🔴 ① 骨同源:网页台面调同一条 /admin/schedule-day(与小程
   const TB_API_ALLOW = {
     '/admin/schedule-day?date=': '骨同源:台面唯一数据口(与小程序 loadDayView 同条)',
     '/admin/customers?q=': '直排面板顾客搜索(复用客户档案同一读口,不另造)',
+    '/admin/bookings': '点开台面预约前读取最新的订单状态和允许动作',
     '/admin/bookings/direct': '直排面板落单(与老板代排同一写口,不另造)',
     '/admin/pricing/items': '直排面板服务 chips(与开单页同一价目读口,不另造)',
     '/admin/duty/mark': '值日勾选写口(31l 小合同三;读=schedule-day 响应随行,零新读口)',
@@ -58,12 +59,12 @@ check('🔴 ① 骨同源:网页台面调同一条 /admin/schedule-day(与小程
     '/admin/pricing/categories': 'D95(01t):直排两级选择器大类(与开单页同一读口,D24 同源粒度)'
   }
   const calls = tbCode.match(/\/admin\/[A-Za-z0-9/?=&_-]*/g) || []
-  const outside = calls.filter((c) => !Object.keys(TB_API_ALLOW).some((k) => c.startsWith(k.replace(/\?.*$/, ''))))
+  const outside = calls.filter((c) => !Object.keys(TB_API_ALLOW).some((k) => c.split('?')[0] === k.split('?')[0]))
   check('① 数据口白名单:台面模块每条 /admin 调用都在白名单里(超出即红)', outside.length === 0, outside.join(' | '))
   for (const k of Object.keys(TB_API_ALLOW)) {
-    check(`① 白名单条目仍在用:${k}(${TB_API_ALLOW[k].slice(0, 18)}…)`, calls.some((c) => c.startsWith(k.replace(/\?.*$/, ''))), k)
+    check(`① 白名单条目仍在用:${k}(${TB_API_ALLOW[k].slice(0, 18)}…)`, calls.some((c) => c.split('?')[0] === k.split('?')[0]), k)
   }
-  check('① 条数钉死:/admin 调用恰 7 条(01t D95/D97 两读口入册;缩水或新增都要来对表)', calls.length === 7, String(calls.length))
+  check('① 条数钉死:/admin 调用恰 8 条(含打开预约前的刷新;缩水或新增都要来对表)', calls.length === 8, String(calls.length))
 }
 
 /* ===== ② 几何口径同参(与小程序 loadDayView 逐条对) ===== */
@@ -92,6 +93,10 @@ check('③ 徽标族保留售后/老板排/指定/新客；两端定金状态取
 
 /* ===== ④ 「去结算」原位不动 ===== */
 const servedAdmin = await fetch(`${BASE_URL}/web/admin.js`).then((r) => r.text())
+check('后台首页和订单台面全店开启周历，展开单保留后端动作',
+  (servedAdmin.match(/weeklyNavigation: true/g) || []).length === 2 &&
+  servedAdmin.includes('bookingActionButtons(booking, isOpen)') &&
+  ['data-tb-prev','data-tb-next','data-tb-day','data-tb-pick','data-tb-today','data-tb-retry'].every(k=>servedTb.includes(k)))
 check('🔴 ④ 全部预约卡上的去结算按钮原样在(booking.settleAction 后端出,一个字没动)',
   servedAdmin.includes('booking.settleAction ?') && servedAdmin.includes('data-settle-booking'))
 check('④ 今天网格点块=1 下打开该单(与小程序 tapBlock 动作数同);块上不塞第二颗去结算(不与卡上那颗分叉)',

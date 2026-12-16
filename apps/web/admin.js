@@ -1,6 +1,6 @@
 // 构建号:每次交付递增。侧栏可见,排查"改了没生效"时先对版本。
 // 兜底用(服务端会注入 window.LL_BUILD = 资源内容指纹,页面优先显示那个)
-const ADMIN_BUILD = '20261126-inline1'
+const ADMIN_BUILD = '20261216-weekly-all1'
 let pricingState = { module: 'storefront', tab: 'items', categories: [], items: [], rules: {}, editing: null, preview: null, storefrontPicker: false }
 console.log(`[admin] build ${ADMIN_BUILD}`)
 // "今天"必须按门店时区算,否则老板人在别的时区时全站日期错位一天。
@@ -1015,8 +1015,8 @@ function renderDashboard() {
     escapeHtml,
     money, moneyParts,           // 币种红线:金额只走全仓那一个出口,页面里不许出现币符(moneyParts 拆段带千分位)
     /* 今日台面**原样嵌入**(自画=两处真相);AI 一句只读已生成的,首页不新起模型调用(日报没落库,故恒空→「今天还没有一句」,已登记待裁) */
-    openPendingBooking: async (id) => { try { owner.bookings = (await request('/admin/bookings')).bookings || []; if(!owner.bookings.some(b=>b.id===id)) { toast('预约已不可用，请刷新'); return } owner.bookingSearch=''; jumpToBooking(id) } catch { toast('预约详情加载失败，请重试') } },
-    boardDeps: () => ({ request, escapeHtml, toast, storeToday, openBooking: (id) => jumpToBooking(id),
+    openPendingBooking: openBoardBooking,
+    boardDeps: () => ({ request, escapeHtml, toast, storeToday, weeklyNavigation: true, openBooking: openBoardBooking,
       refreshBookings: async () => { try { const d = await request('/admin/bookings'); owner.bookings = d.bookings || owner.bookings } catch { /* 列表口失败不拦排单 */ } },
       followBooking: (id) => jumpToBooking(id) }),
 
@@ -3487,8 +3487,8 @@ function renderBookings() {
 
   // 「今天」= 小程序今日台面同款网格(骨=同一条 /admin/schedule-day;整条链住 /web/today-board.js,含点块回跳)
   if (owner.adminView === 'today') {
-    window.TodayBoard.mountInto(els.bookingList, { request, escapeHtml, toast, storeToday,
-      openBooking: (id) => jumpToBooking(id),
+    window.TodayBoard.mountInto(els.bookingList, { request, escapeHtml, toast, storeToday, weeklyNavigation: true,
+      initialDate: owner.boardDate, onDateChange: date => { owner.boardDate = date }, openBooking: openBoardBooking,
       /* D96(01t):直排写库成功但「全部预约」看不见 —— owner.bookings 是启动缓存,这里回灌 */
       refreshBookings: async () => { try { const d = await request('/admin/bookings'); owner.bookings = d.bookings || owner.bookings } catch { /* 列表口失败不拦排单 */ } },
       /* D96 二段(01u 裁④):排完自动跟去 —— 既有跳转链(切视图+切日期+展开高亮+滚动) */
@@ -3595,7 +3595,7 @@ function renderBookingCard(booking) {
         <button class="ghost" data-view-booking="${booking.id}" type="button">${t('details')}</button>
         ${booking.user && booking.user.id ? `<button class="ghost" data-note-booking="${booking.id}" data-note-uid="${booking.user.id}" data-note-name="${escapeHtml(booking.user.display_name || booking.user.displayName || '顾客')}" type="button">写服务小记</button>` : ''}
         ${booking.settleAction ? `<button class="primary slim" data-settle-booking="${booking.id}" type="button">${escapeHtml(booking.settleAction.label)}</button>` : ''}
-        ${bookingActionButtons(booking)}
+        ${bookingActionButtons(booking, isOpen)}
         <!-- 裁 A:「处置定金」由状态机出(disposeDeposit,金额在后端 label 里)——不再前端自判,那是与小程序分叉的第二份判据 -->
       </div>${window.DepositWorkflow.panel(booking.depositWorkflow,booking.id,{merchant:true,compact:true})}
     </article>
