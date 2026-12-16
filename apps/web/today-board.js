@@ -26,8 +26,18 @@ window.TodayBoard = (function () {
 
   async function load(date, deps) {
     const sequence=++generation
+    if (deps.weeklyNavigation && stateT.date !== date) {
+      // Keep the board footprint while fetching. Old slots must not be actionable for a new date.
+      if (root && stateT.dv) root.style.minHeight = root.offsetHeight + 'px'
+      stateT.dv = null
+      stateT.free = null
+      stateT.notesOpen = false
+    }
     stateT.deps = deps
     stateT.date = date
+    deps.onDateChange?.(date)
+    stateT.error = false
+    if (deps.weeklyNavigation && !stateT.dv) render()
     const { request, toast } = deps
     try {
       const r = await request(`/admin/schedule-day?date=${date}`)
@@ -40,6 +50,7 @@ window.TodayBoard = (function () {
     } catch (e) {
       if(sequence!==generation)return
       stateT.dv = null
+      stateT.error = true
       toast((e && e.message) || '加载今日台面失败')
     }
     render()
@@ -138,14 +149,22 @@ window.TodayBoard = (function () {
     if (!mount) return
     const { escapeHtml, pendingCloseCount } = stateT.deps
     const dv = stateT.dv
-    if (!dv) { mount.innerHTML = '<div class="empty-state">加载中…</div>'; return }
-    mount.innerHTML = `
+    const weekly = stateT.deps.weeklyNavigation
+    if (!dv) {
+      mount.innerHTML = (weekly ? renderWeekControls() : '') + (weekly && stateT.error
+        ? '<div class="empty-state">加载台面失败 <button type="button" data-tb-retry>重试</button></div>'
+        : '<div class="empty-state">加载中…</div>')
+      if (weekly) bindDateNavigation(mount)
+      return
+    }
+    if (weekly) mount.style.minHeight = ''
+    mount.innerHTML = `${weekly ? renderWeekControls() : `
       <div class="tb-datebar">
         <button class="tb-nav" data-tb-prev type="button">‹</button>
         <span class="tb-date">${escapeHtml(dv.dateText)}</span>
         <button class="tb-nav" data-tb-next type="button">›</button>
         <button class="tb-today ${dv.isToday ? 'cur' : ''}" data-tb-today type="button">${dv.isToday ? '今天' : '返回今天'}</button>
-      </div>
+      </div>`}
       ${dv.hoursUnset && !dv.occupancyTotal ? `
       <div class="tb-setup-wall">
         <strong>还没设置营业时间</strong>
@@ -153,7 +172,7 @@ window.TodayBoard = (function () {
         <button class="primary slim" data-tb-setup type="button">去设置营业时间</button>
       </div>` : dv.isClosed && !dv.occupancyTotal ? `<div class="tb-closed">本日休息${dv.specialNote ? ' · ' + escapeHtml(dv.specialNote) : ''}</div>` : `
       <div class="tb-summary">
-        <span class="tb-pill"><span>今日订单</span><b>${dv.total} 单</b></span>${dv.carryoverCount?`<span class="tb-pill">前日延续 ${dv.carryoverCount} 单</span>`:''}
+        <span class="tb-pill"><span>${weekly && !dv.isToday ? '当日预约' : '今日订单'}</span><b>${dv.total} 单</b></span>${dv.carryoverCount?`<span class="tb-pill">前日延续 ${dv.carryoverCount} 单</span>`:''}
         ${dv.activeCount ? `<span class="tb-pill live"><span>在做</span><b>${dv.activeCount} 人</b></span>` : ''}
         <span class="tb-pill"><span>在岗</span><b>${dv.working} 人</b></span>
         <span class="tb-pill"><span>空档</span><b>${dv.freeHours} h</b></span>
@@ -224,6 +243,30 @@ window.TodayBoard = (function () {
     showMoreHint(mount)
   }
 
+  function renderWeekControls() {
+    const { date, deps } = stateT
+    const first = shift(date, -((new Date(date).getUTCDay() + 6) % 7))
+    const dates = Array.from({length: 7}, (_, i) => shift(first, i))
+    const last = dates[6]
+    const today = deps.storeToday()
+    const monthDay = id => `${Number(id.slice(5, 7))}月${Number(id.slice(8, 10))}日`
+    return `<div class="tb-week">
+      <div class="tb-week-head">
+        <button type="button" data-tb-prev>‹ 上一周</button>
+        <strong>${monthDay(first)}–${first.slice(0, 7) === last.slice(0, 7) ? Number(last.slice(8, 10)) + '日' : monthDay(last)}</strong>
+        <button type="button" data-tb-next>下一周 ›</button>
+      </div>
+      <div class="tb-week-days">
+        ${dates.map(id => `<button type="button" data-tb-day="${id}" aria-label="${id}" aria-pressed="${id === date}" ${id === today ? 'aria-current="date"' : ''}><span>周${WK[new Date(id).getUTCDay()]}</span><b>${Number(id.slice(8, 10))}</b></button>`).join('')}
+      </div>
+      <div class="tb-week-tools">
+        <strong>${monthDay(date)} 周${WK[new Date(date).getUTCDay()]}</strong>
+        <label class="tb-week-pick">选日期<input type="date" value="${date}" aria-label="选日期" data-tb-pick></label>
+        <button type="button" data-tb-today>回今天</button>
+      </div>
+    </div>`
+  }
+
   /* D186:可滚才提示。**量出来再决定**,不硬写 —— 技师少的时候一屏就装得下,
      那时候摆一条「右边还有」是骗人。 */
   function showMoreHint(mount) {
@@ -286,11 +329,22 @@ window.TodayBoard = (function () {
       </div>`
   }
 
+  function bindDateNavigation(mount) {
+    const deps = stateT.deps
+    const step = deps.weeklyNavigation ? 7 : 1
+    mount.querySelector('[data-tb-prev]')?.addEventListener('click', function () { load(shift(stateT.date, -step), deps) })
+    mount.querySelector('[data-tb-next]')?.addEventListener('click', function () { load(shift(stateT.date, step), deps) })
+    mount.querySelectorAll('[data-tb-today]').forEach(button => button.addEventListener('click', () => load(deps.storeToday(), deps)))
+    mount.querySelector('[data-tb-retry]')?.addEventListener('click', () => load(stateT.date, deps))
+    mount.querySelectorAll('[data-tb-day]').forEach(button => button.addEventListener('click', () => load(button.dataset.tbDay, deps)))
+    const picker = mount.querySelector('[data-tb-pick]')
+    picker?.addEventListener('click', () => { try { picker.showPicker?.() } catch {} })
+    picker?.addEventListener('change', () => { if (/^\d{4}-\d{2}-\d{2}$/.test(picker.value)) load(picker.value, deps) })
+  }
+
   function bind(mount) {
     const deps = stateT.deps
-    mount.querySelector('[data-tb-prev]')?.addEventListener('click', function () { load(shift(stateT.date, -1), deps) })
-    mount.querySelector('[data-tb-next]')?.addEventListener('click', function () { load(shift(stateT.date, 1), deps) })
-    mount.querySelector('[data-tb-today]')?.addEventListener('click', function () { load(deps.storeToday(), deps) })
+    bindDateNavigation(mount)
     mount.querySelector('[data-tb-close]')?.addEventListener('click', function () { deps.goDailyClose() })
     mount.querySelector('[data-tb-notes]')?.addEventListener('click', function () { stateT.notesOpen = true; render() })
     mount.querySelector('[data-tbn-close]')?.addEventListener('click', function () { stateT.notesOpen = false; render() })
@@ -410,9 +464,9 @@ window.TodayBoard = (function () {
   }
 
   function shift(date, days) {
-    const d = new Date(`${date}T00:00:00`)
-    d.setDate(d.getDate() + days)
-    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
+    const d = new Date(`${date}T12:00:00Z`)
+    d.setUTCDate(d.getUTCDate() + days)
+    return d.toISOString().slice(0, 10)
   }
 
   /* 接线收在模块里(棘轮:admin.js 只留 4 行转发):容器 + 缺省 deps 一次装配。
@@ -420,7 +474,7 @@ window.TodayBoard = (function () {
   function mountInto(listEl, deps) {
     listEl.innerHTML = '<div class="today-board"></div>'
     root=listEl.firstElementChild
-    load(deps.storeToday(), Object.assign({
+    load(deps.initialDate || deps.storeToday(), Object.assign({
       pendingCloseCount: 0,
       goHoursSetup: function () {
         const btn = [].slice.call(document.querySelectorAll('button')).find(function (x) { return x.dataset.adminPage === 'storeSettings' || x.textContent.trim() === '门店设置' })
@@ -437,6 +491,7 @@ window.TodayBoard = (function () {
           stateT._services = (rr[0].items || []).filter(function (i) { return i.isActive !== false })
           stateT._cats = (rr[1].categories || []).filter(function (c) { return c.isBookable !== false })
         }
+        if (_date !== stateT.date || !stateT.dv || !root.isConnected) return
         const mains = stateT._services.filter(function (i) { return (i.itemKind || 'main') === 'main' })
         const catIds = stateT._cats.filter(function (c) { return mains.some(function (m) { return (m.categoryId || '') === c.id }) })
         if (mains.some(function (m) { return !m.categoryId })) catIds.push({ id: '', name: '未分类' })
@@ -454,3 +509,21 @@ window.TodayBoard = (function () {
  }
  return { mountInto(listEl,deps){const board=createBoard();board.mountInto(listEl,deps);return board} }
 })()
+
+// Resolve against the latest merchant bookings before navigating from either board.
+async function openBoardBooking(id) {
+  try {
+    const tenant = owner.tenantId
+    const result = await request('/admin/bookings')
+    if (tenant !== owner.tenantId) return
+    owner.bookings = result.bookings || []
+    if (!owner.bookings.some(booking => booking.id === id)) {
+      toast('预约已不可用，请刷新')
+      return
+    }
+    owner.bookingSearch = ''
+    jumpToBooking(id)
+  } catch {
+    toast('预约详情加载失败，请重试')
+  }
+}

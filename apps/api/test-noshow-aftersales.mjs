@@ -2987,7 +2987,7 @@ const main = async () => {
       const orderStateJsB = readFileSync(join(ROOT42, 'apps/web/order-state.js'), 'utf8')
       check('㊹→D70 两端按钮都从 allowedActions 渲染(页面零状态 if)',
         orderStateJsB.includes('data-booking-action') && orderStateJsB.includes('(booking.allowedActions || [])')
-        && adminJs.includes('bookingActionButtons(booking)')
+        && adminJs.includes('bookingActionButtons(booking, isOpen)')
         && miniOrders.includes('rawA.allowedActions'))
       check('㊹→D70 「去售后」前置住在状态机(已完成 + 已签署,双端共用一份判定)',
         /openAfterSales:[\s\S]{0,220}from: \['COMPLETED'\][\s\S]{0,160}requiresSignedSheet: true/.test(bkState))

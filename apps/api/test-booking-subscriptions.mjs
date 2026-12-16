@@ -3,13 +3,16 @@ import {DatabaseSync} from 'node:sqlite'
 import {createBookingSubscriptions} from './booking-subscriptions.mjs'
 import {SUBSCRIBE_TEMPLATES} from './wechat-subscribe.mjs'
 const db=new DatabaseSync(':memory:')
+// A reminder is only eligible before the appointment. Keep the appointment and its dedupe keys aligned.
+const day=new Date(Date.now()+2*86400000).toISOString().slice(0,10)
+const start=day+'T10:00:00Z'
 db.exec(`CREATE TABLE bookings(id,tenant_id,user_id,status,appointment_start,arrived_at,service_id,store_id);
 CREATE TABLE users(id,tenant_id,wechat_open_id);CREATE TABLE stores(id,tenant_id,name,address,is_active);CREATE TABLE services(id,tenant_id,name_zh);
 CREATE TABLE reminder_tasks(id,tenant_id,user_id,booking_id,type,status,scheduled_at,dedupe_key);
-INSERT INTO bookings VALUES('b','a','u','CONFIRMED','2026-12-12T10:00:00Z',NULL,'s','st'),('b2','a','v','CONFIRMED','2026-12-12T10:00:00Z',NULL,'s','st');
+INSERT INTO bookings VALUES('b','a','u','CONFIRMED','${start}',NULL,'s','st'),('b2','a','v','CONFIRMED','${start}',NULL,'s','st');
 INSERT INTO users VALUES('u','a','o-test');INSERT INTO stores VALUES('st','a','店铺','地址',1);INSERT INTO services VALUES('s','a','美甲');`)
 let sends=0
-const deps={db,enabled:true,apiError:(status,c,text)=>Object.assign(Error(text),{status}),localParts:()=>({date:'2026-12-12',time:'18:00'}),tenantTimezone:()=> 'Asia/Shanghai',send:async()=>{sends++}}
+const deps={db,enabled:true,apiError:(status,c,text)=>Object.assign(Error(text),{status}),localParts:()=>({date:day,time:'18:00'}),tenantTimezone:()=> 'Asia/Shanghai',send:async()=>{sends++}}
 const m=createBookingSubscriptions(deps);m.ensureSchema();m.ensureSchema()
 assert.throws(()=>m.config('b','u','b'),e=>e.status===404)
 assert.throws(()=>m.config('a','v','b'),e=>e.status===404)
@@ -23,15 +26,15 @@ const rejected=m.config('a','u','b');m.consent('a','u',{requestId:rejected.reque
 assert.equal(db.prepare('SELECT COUNT(*) n FROM booking_subscription_grants').get().n,1)
 db.exec("INSERT INTO booking_acceptances VALUES('a','b','2026-01-01','owner')")
 const put=db.prepare('INSERT INTO reminder_tasks VALUES(?,?,?,?,?,?,?,?)')
-put.run('old','a','u','b','arrival_reminder','SENT','2000-01-01T00:00:00Z','a|arrival_reminder|b|2026-12-12T10:00:00Z')
+put.run('old','a','u','b','arrival_reminder','SENT','2000-01-01T00:00:00Z','a|arrival_reminder|b|'+start)
 await m.tick();assert.equal(sends,0)
 const now=new Date(Date.now()).toISOString()
-put.run('next','a','u','b','arrival_reminder','SENT',now,'a|arrival_reminder|b|2026-12-12T10:00:00Z')
+put.run('next','a','u','b','arrival_reminder','SENT',now,'a|arrival_reminder|b|'+start)
 await Promise.all([m.tick(),m.tick()]);assert.equal(sends,1)
 await m.tick();assert.equal(sends,1)
 assert.equal(db.prepare("SELECT status FROM booking_subscription_outbox WHERE task_id='next'").get().status,'SENT')
 db.prepare("INSERT INTO booking_subscription_grants VALUES('g2','r2','a','u','b','booking_status','2000-01-01',NULL)").run()
-put.run('change','a','u','b','booking_rescheduled','SENT',now,'a|booking_rescheduled|b|2026-12-12T10:00:00Z')
+put.run('change','a','u','b','booking_rescheduled','SENT',now,'a|booking_rescheduled|b|'+start)
 const failed=createBookingSubscriptions({...deps,send:async()=>{throw Error('network contains private token')}})
 await failed.tick();assert.equal(db.prepare("SELECT error_code FROM booking_subscription_outbox WHERE task_id='change'").get().error_code,'SUBSCRIBE_DELIVERY_UNKNOWN')
 await failed.tick();assert.equal(db.prepare('SELECT COUNT(*) n FROM booking_subscription_outbox').get().n,2)
